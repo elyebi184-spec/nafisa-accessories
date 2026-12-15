@@ -3,6 +3,7 @@ const cors = require("cors");
 const dotenv = require("dotenv");
 const helmet = require("helmet");
 const morgan = require("morgan");
+const pool = require("./database");
 
 dotenv.config();
 
@@ -28,8 +29,25 @@ app.get("/api/health", (req, res) => {
   });
 });
 
+
+app.get("/api/db-health", async (req, res) => {
+  try {
+    await pool.query("SELECT 1");
+    res.json({
+      success: true,
+      database: "connected"
+    });
+  } catch (error) {
+    console.error("Database connection failed:", error.message);
+    res.status(500).json({
+      success: false,
+      database: "disconnected"
+    });
+  }
+});
 const PORT = process.env.PORT || 3000;
 
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`NAFISA API running on port ${PORT}`);
 });
+
