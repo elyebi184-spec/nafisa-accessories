@@ -48,3 +48,15 @@ app.*.map.json
 .widget_preview/
 
 .wrangler/
+
+# Backend secrets and dependencies
+/backend/.env
+/backend/.env.*
+!/backend/.env.example
+/backend/node_modules/
+
+# Node.js backend
+backend/node_modules/
+backend/.env
+backend/.env.*
+!backend/.env.example
