@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'dart:typed_data';
 import 'dart:convert';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 void main() {
   runApp(const NafisaApp());
 }
@@ -54,7 +55,7 @@ class _HomePageState extends State<HomePage> {
     {'name': 'شال و روسری', 'icon': Icons.checkroom_outlined},
   ];
 
-  final List<Map<String, dynamic>> products = const [
+  final List<Map<String, dynamic>> products = [
     {
       'name': 'گردنبند ظریف طلایی',
       'price': '۸۵۰٬۰۰۰',
@@ -82,6 +83,68 @@ class _HomePageState extends State<HomePage> {
   ];
 
   final List<Map<String, dynamic>> cart = [];
+bool isLoadingProducts = false;
+
+@override
+void initState() {
+  super.initState();
+  loadProducts();
+}
+
+Future<void> loadProducts() async {
+  setState(() {
+    isLoadingProducts = true;
+  });
+
+  try {
+    final response = await http.get(
+      Uri.parse(
+        'https://nafisa-accessories-api.onrender.com/api/products',
+      ),
+    );
+
+    if (response.statusCode == 200) {
+      final decoded = jsonDecode(
+        utf8.decode(response.bodyBytes),
+      );
+
+      final List<dynamic> data = decoded['data'];
+
+      if (!mounted) return;
+
+      setState(() {
+        products
+          ..clear()
+          ..addAll(data.map((item) {
+            final amount = int.parse(
+              item['price_toman'].toString(),
+            );
+
+            return {
+              'id': item['id'],
+              'name': item['name'],
+              'price': amount.toString(),
+              'amount': amount,
+              'image': item['image_url'] ?? 'assets/images/necklace.jpg',
+              'image_url': item['image_url'],
+            };
+          }));
+
+        isLoadingProducts = false;
+      });
+    } else {
+      throw Exception('خطا در دریافت محصولات');
+    }
+  } catch (error) {
+    if (!mounted) return;
+
+    setState(() {
+      isLoadingProducts = false;
+    });
+
+    debugPrint('Products API error: $error');
+  }
+}
 
 
   @override
@@ -115,6 +178,21 @@ class _HomePageState extends State<HomePage> {
             ],
           ),
           actions: [
+IconButton(
+  tooltip: 'مدیریت فروشگاه',
+  onPressed: () {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => const AdminLoginPage(),
+      ),
+    );
+  },
+  icon: const Icon(
+    Icons.admin_panel_settings_outlined,
+    color: brown,
+  ),
+),
   Padding(
     padding: const EdgeInsets.only(left: 12),
     child: Stack(
@@ -301,11 +379,23 @@ LayoutBuilder(
               Expanded(
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(10),
-                  child: Image.asset(
-                    product['image'],
-                    width: double.infinity,
-                    fit: BoxFit.cover,
-                  ),
+                  child: product['image_url'] != null
+    ? Image.network(
+        product['image_url'],
+        width: double.infinity,
+        fit: BoxFit.cover,
+        errorBuilder: (context, error, stackTrace) {
+          return Image.asset(
+            'assets/images/necklace.jpg',
+            fit: BoxFit.cover,
+          );
+        },
+      )
+    : Image.asset(
+        product['image'],
+        width: double.infinity,
+        fit: BoxFit.cover,
+      ),
                 ),
               ),
               const SizedBox(height: 8),
@@ -495,12 +585,27 @@ class _CartPageState extends State<CartPage> {
                               children: [
                                 ClipRRect(
                                   borderRadius: BorderRadius.circular(10),
-                                  child: Image.asset(
-                                    product['image'],
-                                    width: 85,
-                                    height: 85,
-                                    fit: BoxFit.cover,
-                                  ),
+                                  child: product['image_url'] != null
+    ? Image.network(
+        product['image_url'],
+        width: 85,
+        height: 85,
+        fit: BoxFit.cover,
+        errorBuilder: (context, error, stackTrace) {
+          return Image.asset(
+            'assets/images/necklace.jpg',
+            width: 85,
+            height: 85,
+            fit: BoxFit.cover,
+          );
+        },
+      )
+    : Image.asset(
+        product['image'],
+        width: 85,
+        height: 85,
+        fit: BoxFit.cover,
+      ),
                                 ),
                                 const SizedBox(width: 12),
                                 Expanded(
@@ -1199,6 +1304,1151 @@ onPressed: () {
           ),
         ),
       ],
+    );
+  }
+}
+
+class AdminLoginPage extends StatefulWidget {
+  const AdminLoginPage({super.key});
+
+  @override
+  State<AdminLoginPage> createState() => _AdminLoginPageState();
+}
+
+class _AdminLoginPageState extends State<AdminLoginPage> {
+  final phoneController = TextEditingController();
+  final passwordController = TextEditingController();
+
+  bool isLoading = false;
+  bool obscurePassword = true;
+
+  Future<void> login() async {
+    final phone = phoneController.text.trim();
+    final password = passwordController.text;
+
+    if (phone.isEmpty || password.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('شماره موبایل و رمز عبور را وارد کنید')),
+      );
+      return;
+    }
+
+    setState(() => isLoading = true);
+
+    try {
+      final response = await http.post(
+        Uri.parse(
+          'https://nafisa-accessories-api.onrender.com/api/admin/login',
+        ),
+        headers: {'Content-Type': 'application/json; charset=utf-8'},
+        body: jsonEncode({
+          'phone': phone,
+          'password': password,
+        }),
+      );
+
+      final result = jsonDecode(utf8.decode(response.bodyBytes));
+
+      if (!mounted) return;
+
+      if (response.statusCode == 200 && result['success'] == true) {
+        final token = result['token'] as String;
+
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (context) => AdminProductsPage(token: token),
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(result['message'] ?? 'ورود ناموفق بود'),
+          ),
+        );
+      }
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('ارتباط با سرور برقرار نشد')),
+      );
+      debugPrint('Admin login error: $error');
+    } finally {
+      if (mounted) {
+        setState(() => isLoading = false);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    phoneController.dispose();
+    passwordController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('ورود مدیر فروشگاه'),
+          backgroundColor: cream,
+          foregroundColor: brown,
+        ),
+        body: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                children: [
+                  const Icon(
+                    Icons.admin_panel_settings_outlined,
+                    size: 75,
+                    color: gold,
+                  ),
+                  const SizedBox(height: 24),
+                  TextField(
+                    controller: phoneController,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: 'شماره موبایل مدیر',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: passwordController,
+                    obscureText: obscurePassword,
+                    decoration: InputDecoration(
+                      labelText: 'رمز عبور',
+                      border: const OutlineInputBorder(),
+                      suffixIcon: IconButton(
+                        onPressed: () {
+                          setState(() {
+                            obscurePassword = !obscurePassword;
+                          });
+                        },
+                        icon: Icon(
+                          obscurePassword
+                              ? Icons.visibility
+                              : Icons.visibility_off,
+                        ),
+                      ),
+                    ),
+                    onSubmitted: (_) => isLoading ? null : login(),
+                  ),
+                  const SizedBox(height: 24),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 50,
+                    child: ElevatedButton(
+                      onPressed: isLoading ? null : login,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: brown,
+                        foregroundColor: Colors.white,
+                      ),
+                      child: isLoading
+                          ? const CircularProgressIndicator(
+                              color: Colors.white,
+                            )
+                          : const Text('ورود به پنل مدیریت'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class AdminProductsPage extends StatefulWidget {
+  final String token;
+
+  const AdminProductsPage({
+    super.key,
+    required this.token,
+  });
+
+  @override
+  State<AdminProductsPage> createState() => _AdminProductsPageState();
+}
+
+class _AdminProductsPageState extends State<AdminProductsPage> {
+  List<dynamic> products = [];
+  bool isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    loadAdminProducts();
+  }
+
+  Future<void> loadAdminProducts() async {
+    setState(() => isLoading = true);
+
+    try {
+      final response = await http.get(
+        Uri.parse(
+          'https://nafisa-accessories-api.onrender.com/api/admin/products',
+        ),
+        headers: {
+          'Authorization': 'Bearer ${widget.token}',
+        },
+      );
+
+      final result = jsonDecode(utf8.decode(response.bodyBytes));
+
+      if (!mounted) return;
+
+      if (response.statusCode == 200 && result['success'] == true) {
+        setState(() {
+          products = result['data'] ?? [];
+          isLoading = false;
+        });
+      } else {
+        setState(() => isLoading = false);
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(result['message'] ?? 'دریافت محصولات ناموفق بود'),
+          ),
+        );
+      }
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() => isLoading = false);
+      debugPrint('Admin products error: $error');
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('ارتباط با سرور برقرار نشد')),
+      );
+    }
+  }
+
+Future<void> deactivateProduct(Map<String, dynamic> product) async {
+  final confirm = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('غیرفعال‌کردن محصول'),
+      content: Text(
+        'آیا می‌خواهید محصول «${product['name']}» غیرفعال شود؟',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('انصراف'),
+        ),
+        ElevatedButton(
+          onPressed: () => Navigator.pop(context, true),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: Colors.red,
+            foregroundColor: Colors.white,
+          ),
+          child: const Text('غیرفعال کن'),
+        ),
+      ],
+    ),
+  );
+
+  if (confirm != true) return;
+
+  try {
+    final response = await http.delete(
+      Uri.parse(
+        'https://nafisa-accessories-api.onrender.com/api/admin/products/${product['id']}',
+      ),
+      headers: {
+        'Authorization': 'Bearer ${widget.token}',
+      },
+    );
+
+    final result = jsonDecode(utf8.decode(response.bodyBytes));
+
+    if (!mounted) return;
+
+    if (response.statusCode == 200 && result['success'] == true) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('محصول غیرفعال شد')),
+      );
+      loadAdminProducts();
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(result['message'] ?? 'غیرفعال‌سازی ناموفق بود'),
+        ),
+      );
+    }
+  } catch (error) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('ارتباط با سرور برقرار نشد')),
+    );
+    debugPrint('Deactivate product error: $error');
+  }
+}
+Future<void> activateProduct(Map<String, dynamic> product) async {
+  try {
+    final response = await http.patch(
+      Uri.parse(
+        'https://nafisa-accessories-api.onrender.com/api/admin/products/${product['id']}',
+      ),
+      headers: {
+        'Authorization': 'Bearer ${widget.token}',
+        'Content-Type': 'application/json; charset=utf-8',
+      },
+      body: utf8.encode(jsonEncode({
+        'is_active': true,
+      })),
+    );
+
+    final data = jsonDecode(utf8.decode(response.bodyBytes));
+
+    if (response.statusCode == 200 && data['success'] == true) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('محصول دوباره فعال شد')),
+      );
+
+      loadAdminProducts();
+    } else {
+      throw Exception(data['message'] ?? 'خطا در فعال‌سازی محصول');
+    }
+  } catch (error) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('خطا: $error')),
+    );
+  }
+}
+
+
+  String formatPrice(dynamic value) {
+    final number = int.tryParse(value.toString()) ?? 0;
+    final text = number.toString();
+    final formatted = text.replaceAllMapped(
+      RegExp(r'\B(?=(\d{3})+(?!\d))'),
+      (match) => ',',
+    );
+    return formatted.replaceAllMapped(
+      RegExp(r'[0-9]'),
+      (match) => '۰۱۲۳۴۵۶۷۸۹'[int.parse(match.group(0)!)],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('مدیریت محصولات'),
+          backgroundColor: cream,
+          foregroundColor: brown,
+          actions: [
+            IconButton(
+              onPressed: loadAdminProducts,
+              icon: const Icon(Icons.refresh),
+              tooltip: 'بروزرسانی',
+            ),
+          ],
+        ),
+
+floatingActionButton: FloatingActionButton.extended(
+  onPressed: () async {
+    final added = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (context) => AddProductPage(
+          token: widget.token,
+        ),
+      ),
+    );
+
+    if (added == true) {
+      loadAdminProducts();
+    }
+  },
+  backgroundColor: brown,
+  foregroundColor: Colors.white,
+  icon: const Icon(Icons.add),
+  label: const Text('افزودن محصول'),
+),
+
+        body: isLoading
+            ? const Center(child: CircularProgressIndicator())
+            : products.isEmpty
+                ? const Center(
+                    child: Text('هنوز محصولی ثبت نشده است'),
+                  )
+                : RefreshIndicator(
+                    onRefresh: loadAdminProducts,
+                    child: ListView.builder(
+                      padding: const EdgeInsets.all(16),
+                      itemCount: products.length,
+                      itemBuilder: (context, index) {
+                        final product = products[index];
+
+                        return Card(
+                          margin: const EdgeInsets.only(bottom: 12),
+                          child: ListTile(
+                            leading: const CircleAvatar(
+                              backgroundColor: cream,
+                              child: Icon(
+                                Icons.inventory_2_outlined,
+                                color: brown,
+                              ),
+                            ),
+                            title: Text(
+                              product['name']?.toString() ?? '',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: brown,
+                              ),
+                            ),
+                            subtitle: Text(
+                              'قیمت: ${formatPrice(product['price_toman'])} تومان'
+                              '\nموجودی: ${product['stock']}'
+                              '\nوضعیت: ${product['is_active'] == true ? 'فعال' : 'غیرفعال'}',
+                            ),
+
+trailing: Row(
+  mainAxisSize: MainAxisSize.min,
+  children: [
+    IconButton(
+      tooltip: 'ویرایش محصول',
+      icon: const Icon(
+        Icons.edit_outlined,
+        color: gold,
+      ),
+      onPressed: () async {
+        final updated = await Navigator.push<bool>(
+          context,
+          MaterialPageRoute(
+            builder: (context) => EditProductPage(
+              token: widget.token,
+              product: Map<String, dynamic>.from(product),
+            ),
+          ),
+        );
+
+        if (updated == true) {
+          loadAdminProducts();
+        }
+      },
+    ),
+    IconButton(
+  tooltip: product['is_active'] == true
+      ? 'غیرفعال‌کردن محصول'
+      : 'فعال‌کردن محصول',
+  icon: Icon(
+    product['is_active'] == true
+        ? Icons.visibility_off_outlined
+        : Icons.visibility_outlined,
+    color: product['is_active'] == true
+        ? Colors.red
+        : Colors.green,
+  ),
+  onPressed: () {
+    if (product['is_active'] == true) {
+      deactivateProduct(product);
+    } else {
+      activateProduct(product);
+    }
+  },
+),
+    
+  ],
+),
+
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+      ),
+    );
+  }
+}
+
+class AddProductPage extends StatefulWidget {
+  final String token;
+
+  const AddProductPage({
+    super.key,
+    required this.token,
+  });
+
+  @override
+  State<AddProductPage> createState() => _AddProductPageState();
+}
+
+class _AddProductPageState extends State<AddProductPage> {
+  final nameController = TextEditingController();
+  final skuController = TextEditingController();
+  final descriptionController = TextEditingController();
+  final priceController = TextEditingController();
+  final comparePriceController = TextEditingController();
+  final stockController = TextEditingController(text: '0');
+  final imageController = TextEditingController();
+
+  List<dynamic> categories = [];
+  int? selectedCategoryId;
+
+  bool isLoadingCategories = true;
+  bool isSaving = false;
+Uint8List? selectedImageBytes;
+String? selectedImageName;
+
+  @override
+  void initState() {
+    super.initState();
+    loadCategories();
+  }
+Future<void> pickProductImage() async {
+  final file = await FilePicker.pickFile(
+    type: FileType.image,
+  );
+
+  if (file == null) return;
+
+  try {
+    final bytes = await file.readAsBytes();
+
+    if (!mounted) return;
+
+    setState(() {
+      selectedImageBytes = bytes;
+      selectedImageName = file.name;
+    });
+  } catch (error) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('خواندن تصویر انتخاب‌شده ناموفق بود'),
+      ),
+    );
+  }
+}
+
+  Future<void> loadCategories() async {
+    try {
+      final response = await http.get(
+        Uri.parse(
+          'https://nafisa-accessories-api.onrender.com/api/categories',
+        ),
+      );
+
+      final result = jsonDecode(utf8.decode(response.bodyBytes));
+
+      if (!mounted) return;
+
+      if (response.statusCode == 200) {
+        setState(() {
+          categories = result['data'] ?? [];
+          if (categories.isNotEmpty) {
+            selectedCategoryId = int.parse(
+              categories.first['id'].toString(),
+            );
+          }
+          isLoadingCategories = false;
+        });
+      } else {
+        setState(() => isLoadingCategories = false);
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => isLoadingCategories = false);
+      debugPrint('Categories error: $error');
+    }
+  }
+
+  int? parseNumber(String value) {
+    var normalized = value.trim()
+        .replaceAll(',', '')
+        .replaceAll('٬', '')
+        .replaceAll('۰', '0')
+        .replaceAll('۱', '1')
+        .replaceAll('۲', '2')
+        .replaceAll('۳', '3')
+        .replaceAll('۴', '4')
+        .replaceAll('۵', '5')
+        .replaceAll('۶', '6')
+        .replaceAll('۷', '7')
+        .replaceAll('۸', '8')
+        .replaceAll('۹', '9')
+        .replaceAll('٠', '0')
+        .replaceAll('١', '1')
+        .replaceAll('٢', '2')
+        .replaceAll('٣', '3')
+        .replaceAll('٤', '4')
+        .replaceAll('٥', '5')
+        .replaceAll('٦', '6')
+        .replaceAll('٧', '7')
+        .replaceAll('٨', '8')
+        .replaceAll('٩', '9');
+
+    return int.tryParse(normalized);
+  }
+
+  Future<void> saveProduct() async {
+
+Future<String> uploadProductImage() async {
+  if (selectedImageBytes == null || selectedImageName == null) {
+    throw Exception('تصویری برای آپلود انتخاب نشده است');
+  }
+
+  final request = http.MultipartRequest(
+    'POST',
+    Uri.parse(
+      'https://nafisa-accessories-api.onrender.com/api/admin/uploads/product-image',
+    ),
+  );
+
+  request.headers['Authorization'] = 'Bearer ${widget.token}';
+
+  request.files.add(
+    http.MultipartFile.fromBytes(
+      'file',
+      selectedImageBytes!,
+      filename: selectedImageName!,
+    ),
+  );
+
+  final streamedResponse = await request.send();
+  final response = await http.Response.fromStream(streamedResponse);
+
+  final result = jsonDecode(utf8.decode(response.bodyBytes));
+
+  if ((response.statusCode == 200 || response.statusCode == 201) &&
+      result['success'] == true) {
+    return result['data']['url'].toString();
+  }
+
+  throw Exception(result['message'] ?? 'آپلود تصویر ناموفق بود');
+}
+
+    final name = nameController.text.trim();
+    final price = parseNumber(priceController.text);
+    final stock = parseNumber(stockController.text);
+    final comparePrice = comparePriceController.text.trim().isEmpty
+        ? null
+        : parseNumber(comparePriceController.text);
+
+    if (name.isEmpty || price == null || price <= 0 ||
+        stock == null || stock < 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('نام، قیمت معتبر و موجودی را وارد کنید'),
+        ),
+      );
+      return;
+    }
+
+    if (comparePriceController.text.trim().isNotEmpty &&
+        (comparePrice == null || comparePrice <= 0)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('قیمت قبلی معتبر نیست')),
+      );
+      return;
+    }
+
+    setState(() => isSaving = true);
+
+    final sku = skuController.text.trim();
+    final slug = sku.isNotEmpty
+        ? 'product-${sku.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-')}-${DateTime.now().millisecondsSinceEpoch}'
+        : 'product-${DateTime.now().millisecondsSinceEpoch}';
+
+    final productData = {
+      'name': name,
+      'slug': slug,
+      'category_id': selectedCategoryId,
+      'sku': sku.isEmpty ? null : sku,
+      'description': descriptionController.text.trim(),
+      'price_toman': price,
+      'compare_at_price_toman': comparePrice,
+      'stock': stock,
+      'image_url': imageController.text.trim().isEmpty
+          ? null
+          : imageController.text.trim(),
+    };
+
+    try {
+if (selectedImageBytes != null) {
+  final uploadedUrl = await uploadProductImage();
+  productData['image_url'] = uploadedUrl;
+}
+      final response = await http.post(
+        Uri.parse(
+          'https://nafisa-accessories-api.onrender.com/api/admin/products',
+        ),
+        headers: {
+          'Authorization': 'Bearer ${widget.token}',
+          'Content-Type': 'application/json; charset=utf-8',
+        },
+        body: utf8.encode(jsonEncode(productData)),
+      );
+
+      final result = jsonDecode(utf8.decode(response.bodyBytes));
+
+      if (!mounted) return;
+
+      if (response.statusCode == 201 && result['success'] == true) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('محصول با موفقیت ثبت شد')),
+        );
+        Navigator.pop(context, true);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(result['message'] ?? 'ثبت محصول ناموفق بود'),
+          ),
+        );
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('ارتباط با سرور برقرار نشد')),
+      );
+      debugPrint('Save product error: $error');
+    } finally {
+      if (mounted) {
+        setState(() => isSaving = false);
+      }
+    }
+  }
+
+  Widget productField(
+    String label,
+    TextEditingController controller, {
+    TextInputType keyboardType = TextInputType.text,
+    int maxLines = 1,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: TextField(
+        controller: controller,
+        keyboardType: keyboardType,
+        maxLines: maxLines,
+        textDirection: TextDirection.rtl,
+        decoration: InputDecoration(
+          labelText: label,
+          border: const OutlineInputBorder(),
+        ),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    nameController.dispose();
+    skuController.dispose();
+    descriptionController.dispose();
+    priceController.dispose();
+    comparePriceController.dispose();
+    stockController.dispose();
+    imageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('افزودن محصول'),
+          backgroundColor: cream,
+          foregroundColor: brown,
+        ),
+        body: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 550),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  productField('نام محصول', nameController),
+                  productField('کد کالا (اختیاری)', skuController),
+
+                  const SizedBox(height: 4),
+                  if (isLoadingCategories)
+                    const Center(child: CircularProgressIndicator())
+                  else if (categories.isEmpty)
+                    const Text('دسته‌بندی فعالی در سرور وجود ندارد')
+                  else
+                    DropdownButtonFormField<int>(
+                      initialValue: selectedCategoryId,
+                      decoration: const InputDecoration(
+                        labelText: 'دسته‌بندی محصول',
+                        border: OutlineInputBorder(),
+                      ),
+                      items: categories.map((category) {
+                        return DropdownMenuItem<int>(
+                          value: int.parse(category['id'].toString()),
+                          child: Text(category['name'].toString()),
+                        );
+                      }).toList(),
+                      onChanged: (value) {
+                        setState(() => selectedCategoryId = value);
+                      },
+                    ),
+
+                  const SizedBox(height: 14),
+                  productField(
+                    'قیمت فروش (تومان)',
+                    priceController,
+                    keyboardType: TextInputType.number,
+                  ),
+                  productField(
+                    'قیمت قبلی (اختیاری)',
+                    comparePriceController,
+                    keyboardType: TextInputType.number,
+                  ),
+                  productField(
+                    'تعداد موجودی',
+                    stockController,
+                    keyboardType: TextInputType.number,
+                  ),
+                  productField(
+                    'توضیحات محصول',
+                    descriptionController,
+                    maxLines: 4,
+                  ),
+                  Column(
+  crossAxisAlignment: CrossAxisAlignment.stretch,
+  children: [
+    const SizedBox(height: 12),
+    if (selectedImageBytes != null)
+      ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: Image.memory(
+          selectedImageBytes!,
+          height: 200,
+          fit: BoxFit.contain,
+        ),
+      )
+    else
+      const Text('هنوز تصویری انتخاب نشده است'),
+
+    const SizedBox(height: 10),
+
+    OutlinedButton.icon(
+      onPressed: isSaving ? null : pickProductImage,
+      icon: const Icon(Icons.image_outlined),
+      label: Text(
+        selectedImageName ?? 'انتخاب تصویر محصول از کامپیوتر',
+      ),
+    ),
+
+    productField(
+      'آدرس اینترنتی تصویر (اختیاری)',
+      imageController,
+      keyboardType: TextInputType.url,
+    ),
+  ],
+),
+
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    height: 50,
+                    child: ElevatedButton(
+                      onPressed: isSaving || isLoadingCategories
+                          ? null
+                          : saveProduct,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: brown,
+                        foregroundColor: Colors.white,
+                      ),
+                      child: isSaving
+                          ? const CircularProgressIndicator(
+                              color: Colors.white,
+                            )
+                          : const Text('ثبت محصول'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class EditProductPage extends StatefulWidget {
+  final String token;
+  final Map<String, dynamic> product;
+
+  const EditProductPage({
+    super.key,
+    required this.token,
+    required this.product,
+  });
+
+  @override
+  State<EditProductPage> createState() => _EditProductPageState();
+}
+
+class _EditProductPageState extends State<EditProductPage> {
+  late final TextEditingController nameController;
+  late final TextEditingController skuController;
+  late final TextEditingController descriptionController;
+  late final TextEditingController priceController;
+  late final TextEditingController comparePriceController;
+  late final TextEditingController stockController;
+  late final TextEditingController imageController;
+
+  bool isSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+
+    final product = widget.product;
+
+    nameController = TextEditingController(
+      text: product['name']?.toString() ?? '',
+    );
+    skuController = TextEditingController(
+      text: product['sku']?.toString() ?? '',
+    );
+    descriptionController = TextEditingController(
+      text: product['description']?.toString() ?? '',
+    );
+    priceController = TextEditingController(
+      text: product['price_toman']?.toString() ?? '',
+    );
+    comparePriceController = TextEditingController(
+      text: product['compare_at_price_toman']?.toString() ?? '',
+    );
+    stockController = TextEditingController(
+      text: product['stock']?.toString() ?? '0',
+    );
+    imageController = TextEditingController(
+      text: product['image_url']?.toString() ?? '',
+    );
+  }
+
+  int? parseNumber(String value) {
+    final normalized = value.trim()
+        .replaceAll(',', '')
+        .replaceAll('٬', '')
+        .replaceAll('۰', '0')
+        .replaceAll('۱', '1')
+        .replaceAll('۲', '2')
+        .replaceAll('۳', '3')
+        .replaceAll('۴', '4')
+        .replaceAll('۵', '5')
+        .replaceAll('۶', '6')
+        .replaceAll('۷', '7')
+        .replaceAll('۸', '8')
+        .replaceAll('۹', '9');
+
+    return int.tryParse(normalized);
+  }
+
+  Future<void> saveChanges() async {
+    final price = parseNumber(priceController.text);
+    final stock = parseNumber(stockController.text);
+    final compareText = comparePriceController.text.trim();
+    final comparePrice = compareText.isEmpty
+        ? null
+        : parseNumber(compareText);
+
+    if (nameController.text.trim().isEmpty ||
+        price == null ||
+        price <= 0 ||
+        stock == null ||
+        stock < 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('نام، قیمت معتبر و موجودی را بررسی کنید'),
+        ),
+      );
+      return;
+    }
+
+    if (compareText.isNotEmpty &&
+        (comparePrice == null || comparePrice <= 0)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('قیمت قبلی معتبر نیست')),
+      );
+      return;
+    }
+
+    setState(() => isSaving = true);
+
+    final data = {
+      'name': nameController.text.trim(),
+      'sku': skuController.text.trim().isEmpty
+          ? null
+          : skuController.text.trim(),
+      'description': descriptionController.text.trim(),
+      'price_toman': price,
+      'compare_at_price_toman': comparePrice,
+      'stock': stock,
+      'image_url': imageController.text.trim().isEmpty
+          ? null
+          : imageController.text.trim(),
+    };
+
+    try {
+      final response = await http.patch(
+        Uri.parse(
+          'https://nafisa-accessories-api.onrender.com/api/admin/products/${widget.product['id']}',
+        ),
+        headers: {
+          'Authorization': 'Bearer ${widget.token}',
+          'Content-Type': 'application/json; charset=utf-8',
+        },
+        body: utf8.encode(jsonEncode(data)),
+      );
+
+      final result = jsonDecode(utf8.decode(response.bodyBytes));
+
+      if (!mounted) return;
+
+      if (response.statusCode == 200 && result['success'] == true) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('محصول با موفقیت ویرایش شد')),
+        );
+        Navigator.pop(context, true);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(result['message'] ?? 'ویرایش محصول ناموفق بود'),
+          ),
+        );
+      }
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('ارتباط با سرور برقرار نشد')),
+      );
+      debugPrint('Edit product error: $error');
+    } finally {
+      if (mounted) {
+        setState(() => isSaving = false);
+      }
+    }
+  }
+
+  Widget editField(
+    String label,
+    TextEditingController controller, {
+    TextInputType keyboardType = TextInputType.text,
+    int maxLines = 1,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: TextField(
+        controller: controller,
+        keyboardType: keyboardType,
+        maxLines: maxLines,
+        textDirection: TextDirection.rtl,
+        decoration: InputDecoration(
+          labelText: label,
+          border: const OutlineInputBorder(),
+        ),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    nameController.dispose();
+    skuController.dispose();
+    descriptionController.dispose();
+    priceController.dispose();
+    comparePriceController.dispose();
+    stockController.dispose();
+    imageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('ویرایش محصول'),
+          backgroundColor: cream,
+          foregroundColor: brown,
+        ),
+        body: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 550),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  editField('نام محصول', nameController),
+                  editField('کد کالا', skuController),
+                  editField(
+                    'قیمت فروش (تومان)',
+                    priceController,
+                    keyboardType: TextInputType.number,
+                  ),
+                  editField(
+                    'قیمت قبلی (تومان)',
+                    comparePriceController,
+                    keyboardType: TextInputType.number,
+                  ),
+                  editField(
+                    'موجودی',
+                    stockController,
+                    keyboardType: TextInputType.number,
+                  ),
+                  editField(
+                    'توضیحات',
+                    descriptionController,
+                    maxLines: 4,
+                  ),
+                  editField(
+                    'آدرس اینترنتی تصویر',
+                    imageController,
+                    keyboardType: TextInputType.url,
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    height: 50,
+                    child: ElevatedButton(
+                      onPressed: isSaving ? null : saveChanges,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: brown,
+                        foregroundColor: Colors.white,
+                      ),
+                      child: isSaving
+                          ? const CircularProgressIndicator(
+                              color: Colors.white,
+                            )
+                          : const Text('ذخیره تغییرات'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

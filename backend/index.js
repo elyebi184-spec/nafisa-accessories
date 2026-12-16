@@ -49,6 +49,8 @@ app.use("/api", require("./routes/store"));
 
 app.use("/api", require("./routes/admin-auth"));
 
+app.use("/api", require("./routes/admin-uploads"));
+
 app.use("/api/admin/products", require("./routes/admin-products"));
 
 const PORT = process.env.PORT || 3000;
