@@ -1657,6 +1657,20 @@ Future<void> activateProduct(Map<String, dynamic> product) async {
           backgroundColor: cream,
           foregroundColor: brown,
           actions: [
+TextButton.icon(
+  onPressed: () {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => AdminCategoriesPage(
+          token: widget.token,
+        ),
+      ),
+    );
+  },
+  icon: const Icon(Icons.category_outlined),
+  label: const Text('دسته‌بندی‌ها'),
+),
             IconButton(
               onPressed: loadAdminProducts,
               icon: const Icon(Icons.refresh),
@@ -2473,6 +2487,428 @@ class _EditProductPageState extends State<EditProductPage> {
     );
   }
 }
+
+class AdminCategoriesPage extends StatefulWidget {
+  final String token;
+
+  const AdminCategoriesPage({
+    super.key,
+    required this.token,
+  });
+
+  @override
+  State<AdminCategoriesPage> createState() =>
+      _AdminCategoriesPageState();
+}
+
+class _AdminCategoriesPageState
+    extends State<AdminCategoriesPage> {
+  List<Map<String, dynamic>> categories = [];
+  bool isLoading = false;
+  bool isSaving = false;
+
+  static const String apiUrl =
+      'https://nafisa-accessories-api.onrender.com/api/admin/categories';
+
+  @override
+  void initState() {
+    super.initState();
+    loadCategories();
+  }
+
+  Future<void> loadCategories() async {
+    setState(() {
+      isLoading = true;
+    });
+
+    try {
+      final response = await http.get(
+        Uri.parse(apiUrl),
+        headers: {
+          'Authorization': 'Bearer ${widget.token}',
+        },
+      );
+
+      final decoded = jsonDecode(
+        utf8.decode(response.bodyBytes),
+      );
+
+      if (response.statusCode == 200 &&
+          decoded['success'] == true) {
+        final List<dynamic> data = decoded['data'];
+
+        if (!mounted) return;
+
+        setState(() {
+          categories = data
+              .map((item) => Map<String, dynamic>.from(item))
+              .toList();
+        });
+      } else {
+        throw Exception(
+          decoded['message'] ?? 'خطا در دریافت دسته‌بندی‌ها',
+        );
+      }
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('خطا: $error')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          isLoading = false;
+        });
+      }
+    }
+  }
+
+  Future<bool> saveCategory({
+    int? id,
+    required String name,
+    required String slug,
+    required String description,
+  }) async {
+    try {
+      final body = {
+        'name': name.trim(),
+        'slug': slug.trim().toLowerCase(),
+        'description': description.trim(),
+      };
+
+      final response = id == null
+          ? await http.post(
+              Uri.parse(apiUrl),
+              headers: {
+                'Authorization': 'Bearer ${widget.token}',
+                'Content-Type': 'application/json; charset=utf-8',
+              },
+              body: utf8.encode(jsonEncode(body)),
+            )
+          : await http.patch(
+              Uri.parse('$apiUrl/$id'),
+              headers: {
+                'Authorization': 'Bearer ${widget.token}',
+                'Content-Type': 'application/json; charset=utf-8',
+              },
+              body: utf8.encode(jsonEncode(body)),
+            );
+
+      final decoded = jsonDecode(
+        utf8.decode(response.bodyBytes),
+      );
+
+      if ((response.statusCode == 200 ||
+              response.statusCode == 201) &&
+          decoded['success'] == true) {
+        if (!mounted) return true;
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              id == null
+                  ? 'دسته‌بندی اضافه شد'
+                  : 'دسته‌بندی ویرایش شد',
+            ),
+          ),
+        );
+
+        await loadCategories();
+        return true;
+      }
+
+      throw Exception(
+        decoded['message'] ?? 'ذخیره دسته‌بندی ناموفق بود',
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('خطا: $error')),
+        );
+      }
+      return false;
+    }
+  }
+
+  Future<void> showCategoryDialog({
+    Map<String, dynamic>? category,
+  }) async {
+    final nameController = TextEditingController(
+      text: category?['name']?.toString() ?? '',
+    );
+    final slugController = TextEditingController(
+      text: category?['slug']?.toString() ?? '',
+    );
+    final descriptionController = TextEditingController(
+      text: category?['description']?.toString() ?? '',
+    );
+
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: AlertDialog(
+            title: Text(
+              category == null
+                  ? 'افزودن دسته‌بندی'
+                  : 'ویرایش دسته‌بندی',
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nameController,
+                    decoration: const InputDecoration(
+                      labelText: 'نام دسته‌بندی',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: slugController,
+                    textDirection: TextDirection.ltr,
+                    decoration: const InputDecoration(
+                      labelText: 'شناسه انگلیسی (مانند jewelry)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: descriptionController,
+                    maxLines: 3,
+                    decoration: const InputDecoration(
+                      labelText: 'توضیحات',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(dialogContext, false);
+                },
+                child: const Text('انصراف'),
+              ),
+              ElevatedButton(
+                onPressed: isSaving
+                    ? null
+                    : () async {
+                        if (nameController.text.trim().isEmpty ||
+                            slugController.text.trim().isEmpty) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'نام و شناسه دسته‌بندی الزامی است',
+                              ),
+                            ),
+                          );
+                          return;
+                        }
+
+                        setState(() {
+                          isSaving = true;
+                        });
+
+                        final saved = await saveCategory(
+                          id: category == null
+                              ? null
+                              : int.tryParse(
+                                  category['id'].toString(),
+                                ),
+                          name: nameController.text,
+                          slug: slugController.text,
+                          description: descriptionController.text,
+                        );
+
+                        if (mounted) {
+                          setState(() {
+                            isSaving = false;
+                          });
+                        }
+
+                        if (saved && dialogContext.mounted) {
+                          Navigator.pop(dialogContext, true);
+                        }
+                      },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: brown,
+                  foregroundColor: Colors.white,
+                ),
+                child: const Text('ذخیره'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+
+    nameController.dispose();
+    slugController.dispose();
+    descriptionController.dispose();
+
+    if (result == true) {
+      loadCategories();
+    }
+  }
+
+  Future<void> toggleCategory(
+    Map<String, dynamic> category,
+  ) async {
+    final id = category['id'];
+    final isActive = category['is_active'] == true;
+
+    try {
+      final response = await http.patch(
+        Uri.parse('$apiUrl/$id'),
+        headers: {
+          'Authorization': 'Bearer ${widget.token}',
+          'Content-Type': 'application/json; charset=utf-8',
+        },
+        body: utf8.encode(
+          jsonEncode({
+            'is_active': !isActive,
+          }),
+        ),
+      );
+
+      final decoded = jsonDecode(
+        utf8.decode(response.bodyBytes),
+      );
+
+      if (response.statusCode == 200 &&
+          decoded['success'] == true) {
+        if (!mounted) return;
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              isActive
+                  ? 'دسته‌بندی غیرفعال شد'
+                  : 'دسته‌بندی فعال شد',
+            ),
+          ),
+        );
+
+        loadCategories();
+      } else {
+        throw Exception(
+          decoded['message'] ?? 'تغییر وضعیت ناموفق بود',
+        );
+      }
+    } catch (error) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('خطا: $error')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('مدیریت دسته‌بندی‌ها'),
+          backgroundColor: cream,
+          foregroundColor: brown,
+          actions: [
+            IconButton(
+              onPressed: loadCategories,
+              icon: const Icon(Icons.refresh),
+              tooltip: 'بروزرسانی',
+            ),
+          ],
+        ),
+        floatingActionButton: FloatingActionButton.extended(
+          onPressed: () => showCategoryDialog(),
+          backgroundColor: brown,
+          foregroundColor: Colors.white,
+          icon: const Icon(Icons.add),
+          label: const Text('افزودن دسته‌بندی'),
+        ),
+        body: isLoading
+            ? const Center(
+                child: CircularProgressIndicator(),
+              )
+            : categories.isEmpty
+                ? const Center(
+                    child: Text('هنوز دسته‌بندی‌ای ثبت نشده است'),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.all(16),
+                    itemCount: categories.length,
+                    itemBuilder: (context, index) {
+                      final category = categories[index];
+                      final isActive =
+                          category['is_active'] == true;
+
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 12),
+                        child: ListTile(
+                          title: Text(
+                            category['name']?.toString() ?? '',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          subtitle: Text(
+                            '${category['slug'] ?? ''}\n'
+                            '${isActive ? 'فعال' : 'غیرفعال'}',
+                          ),
+                          isThreeLine: true,
+                          leading: Icon(
+                            Icons.category_outlined,
+                            color: isActive ? brown : Colors.grey,
+                          ),
+                          trailing: Wrap(
+                            spacing: 0,
+                            children: [
+                              IconButton(
+                                tooltip: 'ویرایش',
+                                icon: const Icon(
+                                  Icons.edit_outlined,
+                                  color: gold,
+                                ),
+                                onPressed: () {
+                                  showCategoryDialog(
+                                    category: category,
+                                  );
+                                },
+                              ),
+                              IconButton(
+                                tooltip: isActive
+                                    ? 'غیرفعال کردن'
+                                    : 'فعال کردن',
+                                icon: Icon(
+                                  isActive
+                                      ? Icons.visibility_off_outlined
+                                      : Icons.visibility_outlined,
+                                  color: isActive
+                                      ? Colors.red
+                                      : Colors.green,
+                                ),
+                                onPressed: () {
+                                  toggleCategory(category);
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+      ),
+    );
+  }
+}
+
 
 
 
