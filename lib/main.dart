@@ -47,14 +47,9 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  final List<Map<String, dynamic>> categories = const [
-    {'name': 'زیورآلات', 'icon': Icons.diamond_outlined},
-    {'name': 'ساعت', 'icon': Icons.watch_outlined},
-    {'name': 'عینک', 'icon': Icons.visibility_outlined},
-    {'name': 'کیف', 'icon': Icons.shopping_bag_outlined},
-    {'name': 'آرایشی', 'icon': Icons.brush_outlined},
-    {'name': 'شال و روسری', 'icon': Icons.checkroom_outlined},
-  ];
+ List<Map<String, dynamic>> categories = [];
+
+bool isLoadingCategories = true;
 
   final List<Map<String, dynamic>> products = [
     {
@@ -90,6 +85,78 @@ bool isLoadingProducts = false;
 void initState() {
   super.initState();
   loadProducts();
+  loadStoreCategories();
+}
+Future<void> loadStoreCategories() async {
+  try {
+    final response = await http.get(
+      Uri.parse(
+        'https://nafisa-accessories-api.onrender.com/api/categories',
+      ),
+    );
+
+    if (response.statusCode != 200) {
+      throw Exception('خطا در دریافت دسته‌بندی‌ها');
+    }
+
+    final decoded = jsonDecode(
+      utf8.decode(response.bodyBytes),
+    );
+
+    final List<dynamic> data = decoded['data'];
+
+    if (!mounted) return;
+
+    setState(() {
+      categories = data.map((item) {
+        final slug = item['slug']?.toString() ?? '';
+
+        IconData categoryIcon;
+
+        switch (slug) {
+          case 'jewelry':
+            categoryIcon = Icons.diamond_outlined;
+            break;
+          case 'watches':
+            categoryIcon = Icons.watch_outlined;
+            break;
+          case 'sunglasses':
+            categoryIcon = Icons.visibility_outlined;
+            break;
+          case 'bags-leather':
+            categoryIcon = Icons.shopping_bag_outlined;
+            break;
+          case 'hair-accessories':
+            categoryIcon = Icons.face_retouching_natural_outlined;
+            break;
+          case 'beauty-cosmetics':
+            categoryIcon = Icons.brush_outlined;
+            break;
+          case 'scarves':
+            categoryIcon = Icons.checkroom_outlined;
+            break;
+          default:
+            categoryIcon = Icons.category_outlined;
+        }
+
+        return {
+          'name': item['name']?.toString() ?? '',
+          'slug': slug,
+          'icon': categoryIcon,
+        };
+      }).toList();
+
+      isLoadingCategories = false;
+    });
+  } catch (error) {
+    if (!mounted) return;
+
+    setState(() {
+      isLoadingCategories = false;
+    });
+
+    debugPrint('Categories API error: $error');
+  }
 }
 
 Future<void> loadProducts() async {
@@ -303,40 +370,56 @@ IconButton(
                 ),
               ),
               SizedBox(
-                height: 115,
-                child: ListView.builder(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  itemCount: categories.length,
-                  itemBuilder: (context, index) {
-                    final item = categories[index];
-                    return Container(
-                      width: 100,
-                      margin: const EdgeInsets.symmetric(horizontal: 5),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: gold.withOpacity(0.35)),
+  height: 115,
+  child: isLoadingCategories
+      ? const Center(
+          child: CircularProgressIndicator(),
+        )
+      : categories.isEmpty
+          ? const Center(
+              child: Text('دسته‌بندی فعالی وجود ندارد'),
+            )
+          : ListView.builder(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              itemCount: categories.length,
+              itemBuilder: (context, index) {
+                final item = categories[index];
+
+                return Container(
+                  width: 100,
+                  margin: const EdgeInsets.symmetric(horizontal: 5),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: gold.withOpacity(0.35),
+                    ),
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        item['icon'] as IconData,
+                        color: gold,
+                        size: 30,
                       ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(item['icon'], color: gold, size: 30),
-                          const SizedBox(height: 9),
-                          Text(
-                            item['name'],
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: brown,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
+                      const SizedBox(height: 9),
+                      Text(
+                        item['name']?.toString() ?? '',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: brown,
+                          fontSize: 12,
+                        ),
                       ),
-                    );
-                  },
-                ),
-              ),
+                    ],
+                  ),
+                );
+              },
+            ),
+),
+                  
               const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 18, vertical: 18),
                 child: Text(
