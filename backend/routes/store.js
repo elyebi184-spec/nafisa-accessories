@@ -48,6 +48,7 @@ router.get("/products", async (req, res) => {
     const result = await pool.query(`
       SELECT
         p.id,
+        p.category_id,
         p.name,
         p.slug,
         p.description,
@@ -92,6 +93,7 @@ router.get("/products/:id", async (req, res) => {
     const result = await pool.query(`
       SELECT
         p.id,
+        p.category_id,
         p.name,
         p.slug,
         p.description,
