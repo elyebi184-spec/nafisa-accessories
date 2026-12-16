@@ -80,6 +80,7 @@ bool isLoadingCategories = true;
 
   final List<Map<String, dynamic>> cart = [];
 bool isLoadingProducts = false;
+int? selectedCategoryId;
 
 @override
 void initState() {
@@ -140,10 +141,11 @@ Future<void> loadStoreCategories() async {
         }
 
         return {
-          'name': item['name']?.toString() ?? '',
-          'slug': slug,
-          'icon': categoryIcon,
-        };
+  'id': int.parse(item['id'].toString()),
+  'name': item['name']?.toString() ?? '',
+  'slug': slug,
+  'icon': categoryIcon,
+};
       }).toList();
 
       isLoadingCategories = false;
@@ -189,9 +191,12 @@ Future<void> loadProducts() async {
             );
 
             return {
-              'id': item['id'],
-              'name': item['name'],
-              'price': amount.toString(),
+  'id': item['id'],
+  'category_id': item['category_id'] == null
+    ? null
+    : int.parse(item['category_id'].toString()),
+  'name': item['name'],
+  'price': amount.toString(),
               'amount': amount,
               'image': item['image_url'] ?? 'assets/images/necklace.jpg',
               'image_url': item['image_url'],
@@ -212,6 +217,16 @@ Future<void> loadProducts() async {
 
     debugPrint('Products API error: $error');
   }
+}
+
+List<Map<String, dynamic>> get filteredProducts {
+  if (selectedCategoryId == null) {
+    return products;
+  }
+
+  return products.where((product) {
+    return product['category_id'] == selectedCategoryId;
+  }).toList();
 }
 
 
@@ -382,12 +397,52 @@ IconButton(
           : ListView.builder(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 12),
-              itemCount: categories.length,
+              itemCount: categories.length + 1,
               itemBuilder: (context, index) {
-                final item = categories[index];
+if (index == 0) {
+  return GestureDetector(
+    onTap: () {
+      setState(() {
+        selectedCategoryId = null;
+      });
+    },
+    child: Container(
+      width: 100,
+      margin: const EdgeInsets.symmetric(horizontal: 5),
+      decoration: BoxDecoration(
+        color: selectedCategoryId == null ? cream : Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: selectedCategoryId == null ? brown : gold.withOpacity(0.35),
+          width: selectedCategoryId == null ? 2 : 1,
+        ),
+      ),
+      child: const Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.grid_view_rounded, color: brown, size: 30),
+          SizedBox(height: 9),
+          Text(
+            'همه محصولات',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: brown, fontSize: 12),
+          ),
+        ],
+      ),
+    ),
+  );
+}
 
-                return Container(
-                  width: 100,
+final item = categories[index - 1];
+                
+                return GestureDetector(
+  onTap: () {
+    setState(() {
+      selectedCategoryId = item['id'] as int;
+    });
+  },
+  child: Container(
+    width: 100,
                   margin: const EdgeInsets.symmetric(horizontal: 5),
                   decoration: BoxDecoration(
                     color: Colors.white,
@@ -411,11 +466,12 @@ IconButton(
                         style: const TextStyle(
                           color: brown,
                           fontSize: 12,
-                        ),
+                         ),
                       ),
                     ],
                   ),
-                );
+                ),
+              );
               },
             ),
 ),
@@ -440,7 +496,7 @@ LayoutBuilder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       padding: const EdgeInsets.symmetric(horizontal: 14),
-      itemCount: products.length,
+      itemCount: filteredProducts.length,
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: columns,
         crossAxisSpacing: 12,
@@ -448,7 +504,7 @@ LayoutBuilder(
         childAspectRatio: 0.78,
       ),
       itemBuilder: (context, index) {
-        final product = products[index];
+        final product = filteredProducts[index];
 
         return Container(
           padding: const EdgeInsets.all(10),
@@ -2927,7 +2983,7 @@ class _AdminCategoriesPageState
                 : ListView.builder(
                     padding: const EdgeInsets.all(16),
                     itemCount: categories.length,
-                    itemBuilder: (context, index) {
+itemBuilder: (context, index) {
                       final category = categories[index];
                       final isActive =
                           category['is_active'] == true;
