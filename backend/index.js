@@ -53,6 +53,8 @@ app.use("/api", require("./routes/admin-uploads"));
 
 app.use("/api/admin/products", require("./routes/admin-products"));
 
+app.use("/api/admin/categories", require("./routes/admin-categories"));
+
 const PORT = process.env.PORT || 3000;
 
 app.listen(PORT, "0.0.0.0", () => {
