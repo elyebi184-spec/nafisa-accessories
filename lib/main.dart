@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 void main() {
   runApp(const NafisaApp());
 }
@@ -1918,13 +1919,28 @@ Future<String> uploadProductImage() async {
 
   request.headers['Authorization'] = 'Bearer ${widget.token}';
 
-  request.files.add(
-    http.MultipartFile.fromBytes(
-      'file',
-      selectedImageBytes!,
-      filename: selectedImageName!,
-    ),
-  );
+  final fileName = selectedImageName!.toLowerCase();
+
+final MediaType contentType;
+
+if (fileName.endsWith('.jpg') || fileName.endsWith('.jpeg')) {
+  contentType = MediaType('image', 'jpeg');
+} else if (fileName.endsWith('.png')) {
+  contentType = MediaType('image', 'png');
+} else if (fileName.endsWith('.webp')) {
+  contentType = MediaType('image', 'webp');
+} else {
+  throw Exception('فرمت تصویر باید JPG، PNG یا WebP باشد');
+}
+
+request.files.add(
+  http.MultipartFile.fromBytes(
+    'file',
+    selectedImageBytes!,
+    filename: selectedImageName!,
+    contentType: contentType,
+  ),
+);
 
   final streamedResponse = await request.send();
   final response = await http.Response.fromStream(streamedResponse);
@@ -2017,13 +2033,18 @@ if (selectedImageBytes != null) {
           ),
         );
       }
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('ارتباط با سرور برقرار نشد')),
-      );
+       } catch (error) {
       debugPrint('Save product error: $error');
-    } finally {
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('خطا: $error'),
+          duration: const Duration(seconds: 8),
+        ),
+      );
+    } finally { 
       if (mounted) {
         setState(() => isSaving = false);
       }
